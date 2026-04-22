@@ -331,6 +331,36 @@ func (e *Exporter) insertRelationship(sample common.Sample, sourceSha256 string)
 	return nil
 }
 
+func (e *Exporter) GetSamplesHashes(ctx context.Context, algo string, callback func(string) error) error {
+	// Only sha256 is currently supported in the database schema
+	if algo != "sha256" {
+		return fmt.Errorf("unsupported hash algorithm for postgres: %s", algo)
+	}
+
+	sqlStatement := `SELECT sha256 FROM samples;`
+	rows, err := e.sqlDB.QueryContext(ctx, sqlStatement)
+	if err != nil {
+		return fmt.Errorf("error querying samples hashes: %w", err)
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var hash string
+		if err := rows.Scan(&hash); err != nil {
+			return fmt.Errorf("error scanning hash: %w", err)
+		}
+		if err := callback(hash); err != nil {
+			return fmt.Errorf("callback error: %w", err)
+		}
+	}
+
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("error iterating over sample hashes: %w", err)
+	}
+
+	return nil
+}
+
 func getFileContentType(out *os.File) (string, error) {
 
 	// Only the first 512 bytes are used to check the content type.
