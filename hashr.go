@@ -19,9 +19,11 @@ import (
 	"database/sql"
 	"flag"
 	"fmt"
+	"os"
 	"strings"
 
 	"cloud.google.com/go/spanner"
+	"github.com/bits-and-blooms/bloom/v3"
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -97,6 +99,13 @@ var (
 	awsSSHUser  = flag.String("aws_ssh_user", "ec2-user", "EC2 SSH user")
 	awsOsFilter = flag.String("aws_os_filter", "debian,ubuntu", "Comma-separated list of OS filter keywords")
 	awsOsArch   = flag.String("aws_os_arch", "x86_64", "Comma-separated list of OS architecture x86_64, arm64, x86_64_mac")
+
+	// Bloom filter flags
+	generateBloomFilter = flag.Bool("generate_bloom_filter", false, "Whether to generate a bloom filter of all hashes in the database")
+	bloomFilterFile     = flag.String("bloom_filter_file", "hashr_bloom.bin", "Path to output the generated bloom filter file")
+	bloomFilterCapacity = flag.Uint("bloom_filter_capacity", 1000000, "Estimated capacity of the bloom filter")
+	bloomFilterFPRate   = flag.Float64("bloom_filter_fp_rate", 0.01, "Target false positive rate for the bloom filter")
+	bloomFilterAlgo     = flag.String("bloom_filter_algo", "sha256", "The hash algorithm to query for the bloom filter")
 )
 
 func main() {
@@ -231,6 +240,40 @@ func main() {
 
 	if len(exporters) == 0 && *export {
 		glog.Exit("You need to specify at least one exporter.")
+	}
+
+	if *generateBloomFilter {
+		glog.Infof("Generating Bloom Filter...")
+		filter := bloom.NewWithEstimates(*bloomFilterCapacity, *bloomFilterFPRate)
+
+		var totalHashes uint = 0
+		for _, exporter := range exporters {
+			var exporterHashes uint = 0
+			err := exporter.GetSamplesHashes(ctx, *bloomFilterAlgo, func(hash string) error {
+				filter.AddString(hash)
+				totalHashes++
+				exporterHashes++
+				return nil
+			})
+			if err != nil {
+				glog.Exitf("Failed to retrieve hashes from exporter %s: %v", exporter.Name(), err)
+			}
+			glog.Infof("Added %d hashes from exporter %s to the bloom filter", exporterHashes, exporter.Name())
+		}
+
+		file, err := os.Create(*bloomFilterFile)
+		if err != nil {
+			glog.Exitf("Failed to create bloom filter output file %s: %v", *bloomFilterFile, err)
+		}
+		defer file.Close()
+
+		_, err = filter.WriteTo(file)
+		if err != nil {
+			glog.Exitf("Failed to write bloom filter to file: %v", err)
+		}
+
+		glog.Infof("Successfully generated bloom filter containing %d hashes and saved to %s", totalHashes, *bloomFilterFile)
+		os.Exit(0)
 	}
 
 	// Initialize job storage.

@@ -87,6 +87,8 @@ type Exporter interface {
 	Export(ctx context.Context, repoName, repoPath, sourceID, sourceHash, sourcePath, sourceDescription string, samples []common.Sample) error
 	// Name returns exporter name.
 	Name() string
+	// GetSamplesHashes returns hashes of all samples present in the exporter database.
+	GetSamplesHashes(ctx context.Context, algo string, callback func(string) error) error
 }
 
 // HashR holds data related to running instance of HashR.

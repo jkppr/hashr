@@ -136,6 +136,10 @@ func (e *testExporter) Name() string {
 	return "testExporter"
 }
 
+func (e *testExporter) GetSamplesHashes(ctx context.Context, algo string, callback func(string) error) error {
+	return nil
+}
+
 // TestRun requires Spanner emulator to be running: https://cloud.google.com/spanner/docs/emulator.
 func TestRun(t *testing.T) {
 	for _, tc := range []struct {

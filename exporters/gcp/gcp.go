@@ -263,6 +263,36 @@ func (e *Exporter) insertSource(ctx context.Context, sourceHash, sourceID, sourc
 	return nil
 }
 
+func (e *Exporter) GetSamplesHashes(ctx context.Context, algo string, callback func(string) error) error {
+	// Only sha256 is currently supported in the database schema
+	if algo != "sha256" {
+		return fmt.Errorf("unsupported hash algorithm for gcp spanner: %s", algo)
+	}
+
+	stmt := spanner.Statement{SQL: `SELECT sha256 FROM samples`}
+	iter := e.spannerClient.Single().Query(ctx, stmt)
+	defer iter.Stop()
+
+	for {
+		row, err := iter.Next()
+		if err == iterator.Done {
+			break
+		}
+		if err != nil {
+			return fmt.Errorf("error querying samples hashes: %v", err)
+		}
+		var hash string
+		if err := row.ColumnByName("sha256", &hash); err != nil {
+			return fmt.Errorf("error scanning hash: %v", err)
+		}
+		if err := callback(hash); err != nil {
+			return fmt.Errorf("callback error: %v", err)
+		}
+	}
+
+	return nil
+}
+
 func getFileContentType(out *os.File) (string, error) {
 
 	// Only the first 512 bytes are used to check the content type.
